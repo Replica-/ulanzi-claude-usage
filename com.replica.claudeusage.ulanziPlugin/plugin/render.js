@@ -23,6 +23,7 @@ const FONT = {
   "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
   "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
   "%": ["11000", "11001", "00010", "00100", "01000", "10011", "00011"],
+  "/": ["00001", "00010", "00010", "00100", "01000", "01000", "10000"],
   "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
   " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
   A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
@@ -147,19 +148,36 @@ function levelColor(pct) {
   return GREEN;
 }
 
-function drawWindow(canvas, top, label, win, now) {
+// Share of the window already elapsed, as a percentage, or null without a reset time.
+function pacePercent(resetMs, windowMs, now) {
+  if (resetMs === null) return null;
+  const elapsed = windowMs - (resetMs - now);
+  return Math.round(Math.min(100, Math.max(0, (elapsed / windowMs) * 100)));
+}
+
+function drawWindow(canvas, top, label, win, now, windowMs = null) {
   const resetMs = toMs(win?.resets_at);
   const expired = resetMs !== null && resetMs <= now;
   const pct = typeof win?.used_percentage === "number" && !expired ? Math.round(win.used_percentage) : null;
   const color = pct === null ? GREY : levelColor(pct);
+  const pace = windowMs !== null && pct !== null ? pacePercent(resetMs, windowMs, now) : null;
 
   canvas.text(label, 14, top, 4, WHITE);
-  const pctText = pct === null ? "--" : `${pct}%`;
-  canvas.text(pctText, SIZE - 14 - Canvas.textWidth(pctText, 4), top, 4, color);
+  // With a pace target the text reads "current/pace%", for example "42/38%".
+  const pctText = pct === null ? "--" : pace === null ? `${pct}%` : `${pct}/${pace}%`;
+  const labelEnd = 14 + Canvas.textWidth(label, 4) + 8;
+  let scale = 4;
+  while (scale > 2 && SIZE - 14 - Canvas.textWidth(pctText, scale) < labelEnd) scale--;
+  const textY = top + Math.round((7 * (4 - scale)) / 2);
+  canvas.text(pctText, SIZE - 14 - Canvas.textWidth(pctText, scale), textY, scale, color);
 
   canvas.rect(14, top + 36, SIZE - 28, 14, TRACK);
   if (pct !== null) {
     canvas.rect(14, top + 36, Math.round(((SIZE - 28) * Math.min(100, pct)) / 100), 14, color);
+  }
+  if (pace !== null) {
+    const x = 14 + Math.round(((SIZE - 28) * pace) / 100);
+    canvas.rect(Math.min(SIZE - 16, Math.max(14, x - 1)), top + 32, 3, 22, WHITE);
   }
 
   let sub = "NO DATA";
@@ -180,6 +198,6 @@ export function renderKey(usage, now = Date.now()) {
     return canvas.toDataUrl();
   }
   drawWindow(canvas, 12, "5H", limits.five_hour, now);
-  drawWindow(canvas, 108, "7D", limits.seven_day, now);
+  drawWindow(canvas, 108, "7D", limits.seven_day, now, 7 * 24 * 3600 * 1000);
   return canvas.toDataUrl();
 }
